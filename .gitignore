@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Environment files (never commit these)
+.env
+
+# Production build output
+dist/
+
+# macOS metadata
+.DS_Store
+
+# Windows desktop.ini
+desktop.ini
+
+# Editor directories
+.vscode/
+.idea/
