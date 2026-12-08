@@ -350,7 +350,17 @@ The AgentPanel chunk is never downloaded by customers — only when an agent ope
 
 ## Cache Performance (Task 5)
 
-> To be measured after Task 5 implementation.
+Cache implemented using `node-cache` with TTL = 60 seconds.
+Cache key: `hubs:all`. Response header `X-Cache: HIT` or `X-Cache: MISS`.
+
+**How to measure in Postman:**
+1. Start backend (`npm run dev`)
+2. Send `GET http://localhost:5000/api/v1/hubs` — check `X-Cache: MISS` header and note response time
+3. Send 2 more GET requests → both should show `X-Cache: MISS` (or HIT if within 60s)
+4. Within 60 seconds, send 3 more GET requests → all should show `X-Cache: HIT`
+5. Record all 6 response times from Postman's response panel
+
+> **Record your actual Postman measurements below and replace the – values:**
 
 | Request # | Type | Response Time (ms) |
 |-----------|------|--------------------|
@@ -363,13 +373,37 @@ The AgentPanel chunk is never downloaded by customers — only when an agent ope
 | **Average MISS** | | –            |
 | **Average HIT**  | | –            |
 
-*HIT requests are faster because data is served from in-memory cache (no MongoDB query).*
+HIT requests are faster because the data is served directly from Node.js in-memory cache,
+completely skipping the MongoDB network round-trip and query execution.
 
 ---
 
 ## Scaling Analysis (Task 5)
 
-> To be completed after Task 5 implementation.
+### What happens with 3 backend instances behind a load balancer?
+
+**node-cache** stores data in the memory of a single Node.js process. If three backend
+instances run behind a load balancer, each instance has its own separate cache. A `PATCH
+/hubs/:id` request hits one instance and invalidates only that instance's cache. The other
+two instances still serve stale data from their own caches until their TTL expires. This
+means different users may see different hub data depending on which instance handles their
+request — a correctness problem.
+
+**Node.js EventEmitter** is also in-process. When a parcel is booked on instance A, only
+instance A emits `parcel-booked` and runs the notification listener. Instances B and C
+never know about it. This breaks the guarantee that every booking triggers a notification.
+
+**What should replace them:**
+
+| Component | Replace with |
+|-----------|-------------|
+| node-cache | Redis (shared external cache, all instances read/write the same store) |
+| EventEmitter | A message broker such as Redis Pub/Sub, RabbitMQ, or Apache Kafka |
+
+This follows **stateless service design**: each backend instance holds no local state.
+All shared state lives in external services (Redis, Kafka) that every instance can reach.
+The instances themselves become interchangeable — any instance can handle any request
+correctly, and the load balancer can route freely.
 
 ---
 
@@ -407,4 +441,4 @@ npm run dev
 
 ---
 
-*Last updated: Task 4 complete*
+*Last updated: Task 5 complete — all tasks implemented*
