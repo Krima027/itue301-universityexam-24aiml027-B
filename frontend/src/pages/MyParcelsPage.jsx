@@ -1,17 +1,30 @@
 /*
  * MyParcelsPage.jsx
  * -----------------
- * Shows all parcels belonging to the logged-in customer.
- * Full API integration, filtering and cancel logic added in Task 2.
- * Task 1 sets up: state variables, loading/error UI, filter dropdown, ParcelCard render.
+ * Displays all parcels belonging to the logged-in customer.
+ *
+ * API calls:
+ *   GET  /api/v1/parcels/my           – fetch all parcels (on mount)
+ *   PATCH /api/v1/parcels/:id/cancel  – cancel a booked parcel
+ *
+ * Rules from exam paper:
+ *   - Use useEffect for fetch.
+ *   - Maintain parcels, loading, error state.
+ *   - Show spinner while loading.
+ *   - Show exactly "Unable to load your parcels. Please try again." on failure.
+ *   - If 401 → logout() and navigate to /.
+ *   - Set loading to false in finally block.
+ *   - Filter using .filter() on already-fetched array — no extra API call.
+ *   - Cancel: resolve _id from trackingId in parent, update state from response.
+ *   - Never hardcode parcel data.
  */
 
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import ParcelCard from '../components/ParcelCard'
+import { getMyParcels, cancelParcel } from '../services/api'
 
-// All valid filter options
 const STATUS_OPTIONS = [
   'All',
   'booked',
@@ -26,10 +39,10 @@ function MyParcelsPage() {
   const navigate = useNavigate()
 
   // ── State ────────────────────────────────────────────────────────────
-  const [parcels,       setParcels]       = useState([])
-  const [loading,       setLoading]       = useState(true)
-  const [error,         setError]         = useState('')
-  const [statusFilter,  setStatusFilter]  = useState('All')
+  const [parcels,      setParcels]      = useState([])
+  const [loading,      setLoading]      = useState(true)
+  const [error,        setError]        = useState('')
+  const [statusFilter, setStatusFilter] = useState('All')
 
   // ── Fetch parcels on mount ────────────────────────────────────────────
   useEffect(() => {
@@ -38,31 +51,19 @@ function MyParcelsPage() {
       setError('')
 
       try {
-        const API = import.meta.env.VITE_API_URL || 'http://localhost:5000'
-
-        const res = await fetch(`${API}/api/v1/parcels/my`, {
-          headers: { Authorization: `Bearer ${token}` },
-        })
-
-        // 401 = token expired or invalid → log the user out
-        if (res.status === 401) {
+        const data = await getMyParcels(token)
+        setParcels(data.parcels || [])
+      } catch (err) {
+        // 401 = token invalid/expired → log out and redirect
+        if (err.status === 401) {
           logout()
           navigate('/')
           return
         }
-
-        const data = await res.json()
-
-        if (!res.ok) {
-          setError('Unable to load your parcels. Please try again.')
-          return
-        }
-
-        setParcels(data.parcels || [])
-      } catch (err) {
+        // Exact error message required by exam paper
         setError('Unable to load your parcels. Please try again.')
       } finally {
-        // Always set loading to false, even on error
+        // Always runs — even on error or 401
         setLoading(false)
       }
     }
@@ -70,45 +71,33 @@ function MyParcelsPage() {
     fetchParcels()
   }, [token, logout, navigate])
 
-  // ── Cancel a parcel ───────────────────────────────────────────────────
+  // ── Cancel handler ────────────────────────────────────────────────────
   // ParcelCard calls onCancel(trackingId).
-  // We find the matching parcel's _id and call PATCH /api/v1/parcels/:id/cancel.
+  // We resolve the database _id here in the parent, then call the API.
   async function handleCancel(trackingId) {
-    // Find the parcel whose trackingId matches
+    // Find matching parcel by trackingId to get its database _id
     const parcel = parcels.find(p => p.trackingId === trackingId)
     if (!parcel) return
 
     try {
-      const API = import.meta.env.VITE_API_URL || 'http://localhost:5000'
+      const data = await cancelParcel(parcel._id, token)
 
-      const res = await fetch(`${API}/api/v1/parcels/${parcel._id}/cancel`, {
-        method: 'PATCH',
-        headers: { Authorization: `Bearer ${token}` },
-      })
-
-      const data = await res.json()
-
-      if (!res.ok) {
-        alert(data.message || 'Could not cancel the parcel.')
-        return
-      }
-
-      // Update state using the returned parcel – do NOT refetch the entire list
+      // Update only the cancelled parcel in state — do NOT refetch entire list
       setParcels(prev =>
         prev.map(p => (p._id === data.parcel._id ? data.parcel : p))
       )
     } catch (err) {
-      alert('Could not cancel the parcel. Please try again.')
+      alert(err.message || 'Could not cancel the parcel. Please try again.')
     }
   }
 
-  // ── Filtering (client-side, no extra API call) ────────────────────────
+  // ── Client-side filtering (no extra API call) ─────────────────────────
   const filteredParcels =
     statusFilter === 'All'
       ? parcels
       : parcels.filter(p => p.status === statusFilter)
 
-  // ── Render ────────────────────────────────────────────────────────────
+  // ── Loading state ─────────────────────────────────────────────────────
   if (loading) {
     return (
       <div className="page-container">
@@ -120,14 +109,17 @@ function MyParcelsPage() {
     )
   }
 
+  // ── Render ────────────────────────────────────────────────────────────
   return (
     <div className="page-container">
       <h1 className="page-title">My Parcels</h1>
 
-      {/* Error message */}
-      {error && <div className="alert alert-error">{error}</div>}
+      {/* Exact error message from exam paper */}
+      {error && (
+        <div className="alert alert-error">{error}</div>
+      )}
 
-      {/* Filter bar */}
+      {/* Filter bar – only show when no error */}
       {!error && (
         <div className="filter-bar">
           <label htmlFor="statusFilter">Filter by Status:</label>
@@ -148,30 +140,34 @@ function MyParcelsPage() {
         </div>
       )}
 
-      {/* Parcel list */}
-      {!error && filteredParcels.length === 0 ? (
+      {/* Empty state */}
+      {!error && filteredParcels.length === 0 && (
         <div className="empty-state">
-          <p>No parcels found{statusFilter !== 'All' ? ` with status "${statusFilter}"` : ''}.</p>
+          <p>
+            No parcels found
+            {statusFilter !== 'All' ? ` with status "${statusFilter}"` : ''}.
+          </p>
           <p style={{ fontSize: '0.85rem' }}>
             {statusFilter !== 'All'
               ? 'Try changing the filter.'
               : 'Book your first parcel to get started!'}
           </p>
         </div>
-      ) : (
-        filteredParcels.map(parcel => (
-          <ParcelCard
-            key={parcel._id}
-            trackingId={parcel.trackingId}
-            destinationCity={parcel.destinationCity}
-            weightKg={parcel.weightKg}
-            serviceType={parcel.serviceType}
-            status={parcel.status}
-            charge={parcel.charge}
-            onCancel={handleCancel}
-          />
-        ))
       )}
+
+      {/* Parcel cards */}
+      {!error && filteredParcels.map(parcel => (
+        <ParcelCard
+          key={parcel._id}
+          trackingId={parcel.trackingId}
+          destinationCity={parcel.destinationCity}
+          weightKg={parcel.weightKg}
+          serviceType={parcel.serviceType}
+          status={parcel.status}
+          charge={parcel.charge}
+          onCancel={handleCancel}
+        />
+      ))}
     </div>
   )
 }

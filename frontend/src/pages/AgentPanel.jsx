@@ -1,24 +1,28 @@
 /*
  * AgentPanel.jsx
  * --------------
- * Dashboard for delivery agents.
- * This page is lazy-loaded (React.lazy + Suspense) in Task 2.
- * Only role "agent" can access this route.
+ * Dashboard for delivery agents to update parcel status.
  *
- * Task 1: Basic layout and status update form.
- * Task 2: Actual API calls for status update wired in.
+ * This file is lazy-loaded — it loads as a SEPARATE JavaScript chunk.
+ * See App.jsx: React.lazy(() => import('./pages/AgentPanel'))
+ *
+ * Only role "agent" can reach this page (enforced by AgentRoute in App.jsx).
+ *
+ * API call:
+ *   PATCH /api/v1/parcels/:id/status
+ *   Allowed transitions: booked → in-transit → out-for-delivery → delivered
  */
 
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
+import { updateParcelStatus } from '../services/api'
 
-// Valid status transitions (enforced by backend too)
 const STATUS_OPTIONS = ['in-transit', 'out-for-delivery', 'delivered']
 
 function AgentPanel() {
   const { token } = useAuth()
 
-  const [parcelId, setParcelId] = useState('')
+  const [parcelId,  setParcelId]  = useState('')
   const [newStatus, setNewStatus] = useState('in-transit')
   const [loading,   setLoading]   = useState(false)
   const [error,     setError]     = useState('')
@@ -30,35 +34,20 @@ function AgentPanel() {
     setSuccess('')
 
     if (!parcelId.trim()) {
-      setError('Please enter a Parcel ID.')
+      setError('Please enter a Parcel Database ID.')
       return
     }
 
     setLoading(true)
 
     try {
-      const API = import.meta.env.VITE_API_URL || 'http://localhost:5000'
-
-      const res = await fetch(`${API}/api/v1/parcels/${parcelId.trim()}/status`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ status: newStatus }),
-      })
-
-      const data = await res.json()
-
-      if (!res.ok) {
-        setError(data.message || 'Status update failed.')
-        return
-      }
-
-      setSuccess(`Status updated to "${data.parcel.status}" for parcel ${data.parcel.trackingId}.`)
+      const data = await updateParcelStatus(parcelId.trim(), newStatus, token)
+      setSuccess(
+        `Status updated to "${data.parcel.status}" for parcel ${data.parcel.trackingId}.`
+      )
       setParcelId('')
     } catch (err) {
-      setError('Could not connect to the server.')
+      setError(err.message || 'Status update failed.')
     } finally {
       setLoading(false)
     }
@@ -117,7 +106,7 @@ function AgentPanel() {
         </form>
       </div>
 
-      {/* Information box */}
+      {/* Allowed transitions info box */}
       <div className="card" style={{ marginTop: '1rem', background: '#f0f9f8', border: '1px solid #b2dfdb' }}>
         <h3 style={{ color: 'var(--teal)', marginBottom: '0.5rem', fontSize: '1rem' }}>
           Allowed Transitions
@@ -126,7 +115,7 @@ function AgentPanel() {
           booked → in-transit → out-for-delivery → delivered
         </p>
         <p style={{ fontSize: '0.82rem', color: 'var(--grey-mid)', marginTop: '0.3rem' }}>
-          Backward or skipped transitions are rejected by the server.
+          Backward or skipped transitions are rejected by the server with 400.
         </p>
       </div>
     </div>

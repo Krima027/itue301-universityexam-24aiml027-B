@@ -4,20 +4,21 @@
  * Controlled form for booking a new parcel.
  *
  * Four controlled input fields (useState):
- *   originHubId    – hub selected from dropdown (fetched from /api/v1/hubs in Task 2)
+ *   originHubId    – hub selected from dropdown (fetched live from GET /api/v1/hubs)
  *   destinationCity
  *   weightKg
  *   serviceType    – "standard" | "express"
  *
- * Charge calculation (DERIVED – not stored in state, per exam requirement):
+ * Charge calculation (DERIVED – not stored in state):
  *   base    = 50 + (20 × weightKg)
  *   charge  = serviceType === 'express' ? Math.round(base × 1.5) : Math.round(base)
  *
- * Actual POST API call wired in Task 2.
+ * API calls via services/api.js using VITE_API_URL.
  */
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useAuth } from '../context/AuthContext'
+import { fetchHubs, bookParcel } from '../services/api'
 
 function BookParcelPage() {
   const { token } = useAuth()
@@ -29,21 +30,36 @@ function BookParcelPage() {
   const [serviceType,     setServiceType]     = useState('standard')
 
   // ── UI state ───────────────────────────────────────────────────────────
-  const [loading,  setLoading]  = useState(false)
-  const [error,    setError]    = useState('')
-  const [success,  setSuccess]  = useState('')     // shows returned trackingId
+  const [loading,     setLoading]     = useState(false)
+  const [error,       setError]       = useState('')
+  const [success,     setSuccess]     = useState('')
 
-  // ── Hubs list (populated in Task 2 from GET /api/v1/hubs) ─────────────
-  // Hardcoded placeholder so the UI renders in Task 1
-  const [hubs] = useState([
-    { _id: 'placeholder-hub-1', name: 'Delhi Hub',   city: 'Delhi'   },
-    { _id: 'placeholder-hub-2', name: 'Mumbai Hub',  city: 'Mumbai'  },
-    { _id: 'placeholder-hub-3', name: 'Chennai Hub', city: 'Chennai' },
-  ])
+  // ── Hubs state (fetched from GET /api/v1/hubs) ─────────────────────────
+  const [hubs,        setHubs]        = useState([])
+  const [hubsLoading, setHubsLoading] = useState(true)
+  const [hubsError,   setHubsError]   = useState('')
+
+  // ── Fetch hubs on mount ────────────────────────────────────────────────
+  useEffect(() => {
+    async function loadHubs() {
+      setHubsLoading(true)
+      setHubsError('')
+      try {
+        const data = await fetchHubs()
+        // Only show operational hubs in the booking form
+        const operational = (data.hubs || []).filter(h => h.isOperational)
+        setHubs(operational)
+      } catch (err) {
+        setHubsError('Could not load hubs. Is the backend running?')
+      } finally {
+        setHubsLoading(false)
+      }
+    }
+    loadHubs()
+  }, [])
 
   // ── DERIVED charge calculation (not stored in state) ──────────────────
-  // This recalculates every render based on current weightKg & serviceType.
-  const parsedWeight = parseFloat(weightKg)
+  const parsedWeight   = parseFloat(weightKg)
   const hasValidWeight = !isNaN(parsedWeight) && parsedWeight > 0
 
   let estimatedCharge = null
@@ -78,35 +94,19 @@ function BookParcelPage() {
     setLoading(true)
 
     try {
-      /*
-       * Task 2 will add the real API call here.
-       * We send originHubId, destinationCity, weightKg, serviceType.
-       * We do NOT send charge – the backend calculates it.
-       */
-      const API = import.meta.env.VITE_API_URL || 'http://localhost:5000'
-
-      const res = await fetch(`${API}/api/v1/parcels`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
+      // POST /api/v1/parcels via api.js helper
+      // We do NOT send charge – backend calculates it
+      const data = await bookParcel(
+        {
           originHubId,
           destinationCity: destinationCity.trim(),
           weightKg: parsedWeight,
           serviceType,
-        }),
-      })
+        },
+        token
+      )
 
-      const data = await res.json()
-
-      if (!res.ok) {
-        setError(data.message || 'Booking failed. Please try again.')
-        return
-      }
-
-      // Success – show the tracking ID returned by the backend
+      // Backend returns the trackingId
       setSuccess(`Parcel booked! Your tracking ID is: ${data.parcel.trackingId}`)
 
       // Reset form
@@ -115,7 +115,7 @@ function BookParcelPage() {
       setWeightKg('')
       setServiceType('standard')
     } catch (err) {
-      setError('Could not connect to the server. Is the backend running?')
+      setError(err.message || 'Booking failed. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -131,21 +131,30 @@ function BookParcelPage() {
 
       <div className="card">
         <form onSubmit={handleSubmit}>
+
           {/* Origin Hub */}
           <div className="form-group">
             <label htmlFor="originHub">Origin Hub</label>
-            <select
-              id="originHub"
-              value={originHubId}
-              onChange={e => setOriginHubId(e.target.value)}
-            >
-              <option value="">-- Select origin hub --</option>
-              {hubs.map(hub => (
-                <option key={hub._id} value={hub._id}>
-                  {hub.name} ({hub.city})
-                </option>
-              ))}
-            </select>
+            {hubsLoading ? (
+              <select disabled>
+                <option>Loading hubs…</option>
+              </select>
+            ) : hubsError ? (
+              <p className="alert alert-error" style={{ margin: 0 }}>{hubsError}</p>
+            ) : (
+              <select
+                id="originHub"
+                value={originHubId}
+                onChange={e => setOriginHubId(e.target.value)}
+              >
+                <option value="">-- Select origin hub --</option>
+                {hubs.map(hub => (
+                  <option key={hub._id} value={hub._id}>
+                    {hub.name} ({hub.city})
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           {/* Destination City */}
@@ -202,7 +211,7 @@ function BookParcelPage() {
           <button
             type="submit"
             className="btn-primary"
-            disabled={loading}
+            disabled={loading || hubsLoading}
             style={{ marginTop: '0.5rem' }}
           >
             {loading ? 'Booking…' : 'Book Parcel'}

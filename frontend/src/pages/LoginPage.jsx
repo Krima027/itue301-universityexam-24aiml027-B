@@ -9,6 +9,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { loginCustomer, registerCustomer } from '../services/api'
 
 function LoginPage() {
   const { login } = useAuth()
@@ -57,42 +58,18 @@ function LoginPage() {
     setLoading(true)
 
     try {
-      /*
-       * Task 2 will replace this block with the actual API call.
-       * For now it shows a placeholder message so the UI is testable.
-       */
-      const API = import.meta.env.VITE_API_URL || 'http://localhost:5000'
-
-      const endpoint =
-        mode === 'login'
-          ? `${API}/api/v1/auth/login`
-          : `${API}/api/v1/auth/register`
-
-      const body =
-        mode === 'login'
-          ? { email, password }
-          : { name, email, password, phone }
-
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-
-      const data = await res.json()
-
-      if (!res.ok) {
-        setError(data.message || 'Something went wrong. Please try again.')
-        return
-      }
-
       if (mode === 'register') {
+        // POST /api/v1/auth/register
+        await registerCustomer({ name, email, password, phone })
         setSuccess('Account created! You can now log in.')
         switchMode('login')
         return
       }
 
-      // Successful login → store in context and navigate
+      // POST /api/v1/auth/login
+      const data = await loginCustomer({ email, password })
+
+      // Store auth data in context (and localStorage)
       login({
         customer: data.customer,
         token: data.token,
@@ -106,7 +83,7 @@ function LoginPage() {
         navigate('/my-parcels')
       }
     } catch (err) {
-      setError('Could not connect to the server. Is the backend running?')
+      setError(err.message || 'Could not connect to the server. Is the backend running?')
     } finally {
       setLoading(false)
     }

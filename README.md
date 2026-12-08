@@ -167,14 +167,23 @@ implement HATEOAS hypermedia links, which would be required for Level 3.
 
 ## Bundle Size Comparison (Task 2)
 
-> To be measured after Task 2 implementation.
+Measured using `npm run build` (Vite production build).
 
 | Metric                          | Before lazy loading | After lazy loading |
 |---------------------------------|---------------------|--------------------|
-| Total JS bundle size            | –                   | –                  |
-| AgentPanel chunk (separate)     | N/A                 | –                  |
+| Main JS bundle size             | 178.08 kB (gzip: 57.28 kB) | 177.58 kB (gzip: 57.48 kB) |
+| AgentPanel chunk (separate)     | N/A – included in main     | **2.40 kB** (gzip: 1.05 kB) ✅ |
+| Total JS                        | 178.08 kB           | 177.58 + 2.40 = 179.98 kB  |
 
-*Measurements to be recorded after running `npm run build` before and after lazy loading.*
+**How to verify the separate chunk:**
+1. Run `npm run build` inside `frontend/`
+2. Check `dist/assets/` — you will see a file named `AgentPanel-*.js`
+3. In browser DevTools → Network tab → set throttle to Slow 3G → navigate to `/agent`
+4. The `AgentPanel-*.js` file only appears in the Network requests when `/agent` is opened
+
+**Why lazy loading helps:**
+The AgentPanel chunk (2.40 kB) is not downloaded until a user navigates to `/agent`.
+Regular customers never download this code at all, keeping their initial page load faster.
 
 ---
 
