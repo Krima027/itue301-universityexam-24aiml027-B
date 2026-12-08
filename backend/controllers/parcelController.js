@@ -17,6 +17,7 @@
 
 import Parcel from '../models/Parcel.js'
 import Hub from '../models/Hub.js'
+import Customer from '../models/Customer.js'
 import parcelEvents from '../events/parcelEvents.js'
 
 // Valid one-directional status flow (exam requirement)
@@ -93,10 +94,10 @@ export async function bookParcel(req, res, next) {
       status:          'booked',
     })
 
-    // 6. Emit parcel-booked event (Task 5 listener will simulate SMS)
-    //    This is non-blocking — POST returns 201 without waiting.
+    // 6. Emit parcel-booked event (Task 5 listener simulates SMS)
+    //    Non-blocking — POST returns 201 without waiting for notification.
     try {
-      const customer = await (await import('../models/Customer.js')).default.findById(req.user.id)
+      const customer = await Customer.findById(req.user.id)
       parcelEvents.emit('parcel-booked', {
         trackingId:      parcel.trackingId,
         destinationCity: parcel.destinationCity,
